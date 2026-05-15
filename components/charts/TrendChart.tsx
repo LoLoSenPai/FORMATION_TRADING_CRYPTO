@@ -1,0 +1,180 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import {
+  ColorType,
+  CrosshairMode,
+  createChart,
+  type CandlestickData,
+  type IChartApi,
+  type LineData,
+  type UTCTimestamp
+} from "lightweight-charts";
+
+type CandlePoint = CandlestickData<UTCTimestamp>;
+type IndicatorPoint = LineData<UTCTimestamp>;
+
+function buildMockTrendData() {
+  const start = Math.floor(Date.UTC(2025, 0, 1) / 1000);
+  let previousClose = 43200;
+
+  const candles: CandlePoint[] = Array.from({ length: 90 }, (_, index) => {
+    const drift = index * 115;
+    const cycle = Math.sin(index / 4) * 820 + Math.cos(index / 9) * 460;
+    const rangeNoise = index > 48 && index < 66 ? Math.sin(index) * 760 : 0;
+    const breakout = index > 68 ? (index - 68) * 180 : 0;
+    const close = Math.round(43200 + drift + cycle + rangeNoise + breakout);
+    const open = Math.round(
+      previousClose + Math.sin(index * 1.7) * 160 + Math.cos(index / 3) * 90
+    );
+    const wick = 260 + Math.abs(Math.sin(index / 2.6)) * 380;
+    const high = Math.round(Math.max(open, close) + wick);
+    const low = Math.round(Math.min(open, close) - wick * 0.82);
+
+    previousClose = close;
+
+    return {
+      time: (start + index * 24 * 60 * 60) as UTCTimestamp,
+      open,
+      high,
+      low,
+      close
+    };
+  });
+
+  return {
+    candles,
+    ema50: computeEma(candles, 50),
+    ema200: computeEma(candles, 200)
+  };
+}
+
+function computeEma(points: CandlePoint[], period: number): IndicatorPoint[] {
+  const multiplier = 2 / (period + 1);
+  let previous = points[0]?.close ?? 0;
+
+  return points.map((point) => {
+    const next = point.close * multiplier + previous * (1 - multiplier);
+    previous = next;
+
+    return {
+      time: point.time,
+      value: Math.round(next)
+    };
+  });
+}
+
+export function TrendChart() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const data = useMemo(buildMockTrendData, []);
+
+  useEffect(() => {
+    if (!containerRef.current) {
+      return;
+    }
+
+    const chart = createChart(containerRef.current, {
+      autoSize: true,
+      layout: {
+        attributionLogo: false,
+        background: { type: ColorType.Solid, color: "transparent" },
+        textColor: "rgba(255,255,255,0.62)",
+        fontFamily:
+          'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+      },
+      localization: {
+        locale: "fr-FR",
+        priceFormatter: (price: number) => Math.round(price).toLocaleString("fr-FR")
+      },
+      grid: {
+        vertLines: { color: "rgba(255,255,255,0.06)" },
+        horzLines: { color: "rgba(255,255,255,0.06)" }
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal
+      },
+      rightPriceScale: {
+        borderColor: "rgba(255,255,255,0.12)",
+        scaleMargins: {
+          top: 0.14,
+          bottom: 0.12
+        }
+      },
+      timeScale: {
+        barSpacing: 8,
+        borderColor: "rgba(255,255,255,0.12)",
+        timeVisible: true
+      },
+      handleScroll: false,
+      handleScale: false
+    });
+
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: "#3ee68b",
+      downColor: "#ff6b6b",
+      borderUpColor: "#3ee68b",
+      borderDownColor: "#ff6b6b",
+      wickUpColor: "#3ee68b",
+      wickDownColor: "#ff6b6b",
+      priceLineVisible: false,
+      title: "BTC mock"
+    });
+    const ema50Series = chart.addLineSeries({
+      color: "#4bd6ff",
+      lineWidth: 2,
+      priceLineVisible: false,
+      title: "EMA 50"
+    });
+    const ema200Series = chart.addLineSeries({
+      color: "#f4c95d",
+      lineWidth: 2,
+      priceLineVisible: false,
+      title: "EMA 200"
+    });
+
+    candleSeries.setData(data.candles);
+    ema50Series.setData(data.ema50);
+    ema200Series.setData(data.ema200);
+    chart.timeScale().fitContent();
+    chartRef.current = chart;
+
+    return () => {
+      chartRef.current = null;
+      chart.remove();
+    };
+  }, [data]);
+
+  return (
+    <section className="rounded-lg border border-white/10 bg-ink-800/80 p-5 shadow-panel">
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div>
+          <p className="text-sm font-medium text-signal-cyan">Graphique pédagogique</p>
+          <h2 className="mt-1 text-2xl font-semibold text-white">
+            BTC fictif en bougies avec EMA 50 / EMA 200
+          </h2>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs font-medium text-white/62">
+          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1">
+            Bougies BTC
+          </span>
+          <span className="rounded-full border border-signal-cyan/25 bg-signal-cyan/10 px-3 py-1">
+            EMA 50
+          </span>
+          <span className="rounded-full border border-signal-amber/25 bg-signal-amber/10 px-3 py-1">
+            EMA 200
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+        <div className="h-full w-full" ref={containerRef} />
+      </div>
+
+      <p className="mt-4 text-sm leading-6 text-white/55">
+        Données OHLC mockées : les bougies montrent le prix fictif, les lignes
+        montrent uniquement les indicateurs EMA.
+      </p>
+    </section>
+  );
+}
