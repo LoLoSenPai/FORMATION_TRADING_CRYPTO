@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookOpenText, PanelsTopLeft } from "lucide-react";
+import { BookOpenText, LayoutDashboard, PanelsTopLeft } from "lucide-react";
 
 import "./globals.css";
 
@@ -40,6 +40,13 @@ export default function RootLayout({
                   href="/"
                 >
                   Accueil
+                </Link>
+                <Link
+                  className="hidden items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-white/62 transition hover:text-white sm:inline-flex"
+                  href="/dashboard"
+                >
+                  <LayoutDashboard size={16} />
+                  Dashboard
                 </Link>
                 <Link
                   className="inline-flex items-center gap-2 rounded-md border border-white/12 px-3 py-2 text-sm font-semibold text-white/78 transition hover:border-white/28 hover:text-white"

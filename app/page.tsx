@@ -41,9 +41,9 @@ export default function HomePage() {
             </Link>
             <Link
               className="inline-flex items-center justify-center rounded-md border border-white/12 px-5 py-3 text-sm font-semibold text-white/78 transition hover:border-white/28 hover:text-white"
-              href="/modules"
+              href="/dashboard"
             >
-              Voir les modules
+              Voir le dashboard
             </Link>
           </div>
         </div>
