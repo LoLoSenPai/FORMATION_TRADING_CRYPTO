@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -9,6 +9,16 @@ import {
   type IChartApi,
   type UTCTimestamp
 } from "lightweight-charts";
+
+import {
+  buildCandleRows,
+  ChartTooltip,
+  formatChartDate,
+  formatSignedPercent,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
 
 type CandlePoint = CandlestickData<UTCTimestamp>;
 
@@ -25,15 +35,13 @@ function buildMockVolatilityData() {
         : phase === "expansion"
           ? 230 + Math.sin(index / 2.2) * 340
           : Math.sin(index * 1.2) * 520 - 60;
-    const bodyNoise =
-      phase === "compression" ? 80 : phase === "expansion" ? 360 : 520;
     const wickSize =
       phase === "compression"
         ? 170 + Math.abs(Math.sin(index)) * 90
         : phase === "expansion"
           ? 420 + Math.abs(Math.sin(index / 1.8)) * 420
           : 760 + Math.abs(Math.cos(index / 2)) * 560;
-    const open = Math.round(previousClose + Math.sin(index * 0.9) * bodyNoise);
+    const open = previousClose;
     const close = Math.round(previousClose + direction);
     const high = Math.round(Math.max(open, close) + wickSize);
     const low = Math.round(Math.min(open, close) - wickSize * 0.78);
@@ -53,6 +61,7 @@ function buildMockVolatilityData() {
 export function VolatilityChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const candles = useMemo(buildMockVolatilityData, []);
 
   useEffect(() => {
@@ -108,6 +117,40 @@ export function VolatilityChart() {
     });
 
     candleSeries.setData(candles);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const candle = param.seriesData.get(candleSeries) as CandlePoint | undefined;
+
+      if (!candle) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const amplitude = ((candle.high - candle.low) / candle.open) * 100;
+      const position = getTooltipPosition(param.point, containerRef.current);
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `BTC - ${formatChartDate(param.time)}`,
+        rows: [
+          ...buildCandleRows(candle),
+          {
+            label: "Amplitude",
+            value: formatSignedPercent(amplitude).replace("+", ""),
+            tone: amplitude > 3 ? "amber" : "cyan"
+          }
+        ],
+        note:
+          amplitude > 3
+            ? "Bougie large : le marché change de rythme."
+            : "Bougie serrée : phase plus compressée."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -139,8 +182,9 @@ export function VolatilityChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

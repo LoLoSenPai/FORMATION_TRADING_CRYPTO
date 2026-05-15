@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -10,6 +10,16 @@ import {
   type IChartApi,
   type UTCTimestamp
 } from "lightweight-charts";
+
+import {
+  buildCandleRows,
+  ChartTooltip,
+  formatChartDate,
+  formatFundingPercent,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
 
 type CandlePoint = CandlestickData<UTCTimestamp>;
 type FundingPoint = HistogramData<UTCTimestamp>;
@@ -25,8 +35,10 @@ function buildMockFundingData() {
     const squeeze = index > 30 && index < 48 ? Math.sin(index / 2) * 620 : 0;
     const trend = index * 78;
     const pullback = index > 58 ? Math.sin(index / 2.5) * 680 - (index - 58) * 46 : 0;
-    const close = Math.round(58400 + trend + Math.sin(index / 4) * 520 + squeeze + pullback);
-    const open = Math.round(previousClose + Math.cos(index * 1.3) * 170);
+    const open = previousClose;
+    const targetClose =
+      58400 + trend + Math.sin(index / 4) * 520 + squeeze + pullback;
+    const close = Math.round(open + (targetClose - open) * 0.45);
     const wick = 260 + Math.abs(Math.sin(index / 2.1)) * 330;
     const high = Math.round(Math.max(open, close) + wick);
     const low = Math.round(Math.min(open, close) - wick * 0.8);
@@ -58,6 +70,7 @@ function buildMockFundingData() {
 export function FundingChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const data = useMemo(buildMockFundingData, []);
 
   useEffect(() => {
@@ -131,6 +144,45 @@ export function FundingChart() {
     });
     candleSeries.setData(data.candles);
     fundingSeries.setData(data.funding);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const candle = param.seriesData.get(candleSeries) as CandlePoint | undefined;
+      const funding = param.seriesData.get(fundingSeries) as FundingPoint | undefined;
+
+      if (!candle) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const fundingValue = funding?.value ?? 0;
+      const position = getTooltipPosition(param.point, containerRef.current);
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `BTC perp - ${formatChartDate(param.time)}`,
+        rows: [
+          ...buildCandleRows(candle),
+          ...(funding
+            ? [
+                {
+                  label: "Funding",
+                  value: formatFundingPercent(fundingValue),
+                  tone: fundingValue >= 0 ? ("green" as const) : ("red" as const)
+                }
+              ]
+            : [])
+        ],
+        note:
+          Math.abs(fundingValue) > 0.025
+            ? "Funding élevé : le marché dérivé est plus déséquilibré."
+            : "Funding modéré : sentiment dérivé moins extrême."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -162,8 +214,9 @@ export function FundingChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

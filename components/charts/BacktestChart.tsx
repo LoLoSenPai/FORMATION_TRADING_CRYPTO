@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -11,6 +11,16 @@ import {
   type SeriesMarker,
   type UTCTimestamp
 } from "lightweight-charts";
+
+import {
+  ChartTooltip,
+  formatChartDate,
+  formatNumber,
+  formatSignedPercent,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
 
 type EquityPoint = AreaData<UTCTimestamp>;
 type DrawdownPoint = HistogramData<UTCTimestamp>;
@@ -95,6 +105,7 @@ function buildMockBacktestData() {
 export function BacktestChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const data = useMemo(buildMockBacktestData, []);
 
   useEffect(() => {
@@ -167,6 +178,47 @@ export function BacktestChart() {
     equitySeries.setData(data.equityCurve);
     equitySeries.setMarkers(data.tradeMarkers);
     drawdownSeries.setData(data.drawdowns);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const equity = param.seriesData.get(equitySeries) as EquityPoint | undefined;
+      const drawdown = param.seriesData.get(drawdownSeries) as
+        | DrawdownPoint
+        | undefined;
+
+      if (!equity) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const drawdownValue = drawdown?.value ?? 0;
+      const position = getTooltipPosition(param.point, containerRef.current);
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `Backtest - ${formatChartDate(param.time)}`,
+        rows: [
+          { label: "Capital simulé", value: formatNumber(equity.value), tone: "green" },
+          ...(drawdown
+            ? [
+                {
+                  label: "Drawdown",
+                  value: formatSignedPercent(drawdownValue),
+                  tone: drawdownValue < -4 ? ("red" as const) : ("amber" as const)
+                }
+              ]
+            : [])
+        ],
+        note:
+          drawdownValue < -4
+            ? "Zone de pertes : la stratégie doit rester supportable."
+            : "La courbe monte, mais ce n'est qu'une simulation passée."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -198,8 +250,9 @@ export function BacktestChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

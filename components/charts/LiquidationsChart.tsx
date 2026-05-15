@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -10,6 +10,16 @@ import {
   type IChartApi,
   type UTCTimestamp
 } from "lightweight-charts";
+
+import {
+  buildCandleRows,
+  ChartTooltip,
+  formatChartDate,
+  formatNumber,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
 
 type CandlePoint = CandlestickData<UTCTimestamp>;
 type LiquidationPoint = HistogramData<UTCTimestamp>;
@@ -25,15 +35,15 @@ function buildMockLiquidationsData() {
     const squeeze = index > 24 && index < 39 ? (index - 24) * 210 : 0;
     const longFlush = index > 46 && index < 55 ? -(index - 46) * 520 : 0;
     const shortFlush = index > 64 && index < 73 ? (index - 64) * 390 : 0;
-    const close = Math.round(
+    const open = previousClose;
+    const targetClose =
       64200 +
-        index * 52 +
-        Math.sin(index / 3.4) * 620 +
-        squeeze +
-        longFlush +
-        shortFlush
-    );
-    const open = Math.round(previousClose + Math.cos(index * 1.35) * 210);
+      index * 52 +
+      Math.sin(index / 3.4) * 620 +
+      squeeze +
+      longFlush +
+      shortFlush;
+    const close = Math.round(open + (targetClose - open) * 0.55);
     const wick = 280 + Math.abs(Math.sin(index / 2.2)) * 390;
     const high = Math.round(Math.max(open, close) + wick);
     const low = Math.round(Math.min(open, close) - wick * 0.84);
@@ -74,6 +84,7 @@ function buildMockLiquidationsData() {
 export function LiquidationsChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const data = useMemo(buildMockLiquidationsData, []);
 
   useEffect(() => {
@@ -145,6 +156,53 @@ export function LiquidationsChart() {
     });
     candleSeries.setData(data.candles);
     liquidationSeries.setData(data.liquidations);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const candle = param.seriesData.get(candleSeries) as CandlePoint | undefined;
+      const liquidation = param.seriesData.get(liquidationSeries) as
+        | LiquidationPoint
+        | undefined;
+
+      if (!candle) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const liquidationValue = liquidation?.value ?? 0;
+      const isLongFlush = liquidation?.color?.includes("255, 107") ?? false;
+      const position = getTooltipPosition(param.point, containerRef.current);
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `BTC perp - ${formatChartDate(param.time)}`,
+        rows: [
+          ...buildCandleRows(candle),
+          ...(liquidation
+            ? [
+                {
+                  label: "Liquidations",
+                  value: formatNumber(liquidationValue),
+                  tone: isLongFlush ? ("red" as const) : ("cyan" as const)
+                },
+                {
+                  label: "Type dominant",
+                  value: isLongFlush ? "Longs liquidés" : "Shorts liquidés",
+                  tone: isLongFlush ? ("red" as const) : ("cyan" as const)
+                }
+              ]
+            : [])
+        ],
+        note:
+          liquidationValue > 3500
+            ? "Pic de liquidation : mouvement potentiellement forcé."
+            : "Liquidations plus faibles : moins d'effet mécanique visible."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -176,8 +234,9 @@ export function LiquidationsChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -11,6 +11,16 @@ import {
   type UTCTimestamp
 } from "lightweight-charts";
 
+import {
+  buildCandleRows,
+  ChartTooltip,
+  formatChartDate,
+  formatPrice,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
+
 type CandlePoint = CandlestickData<UTCTimestamp>;
 type IndicatorPoint = LineData<UTCTimestamp>;
 
@@ -19,14 +29,11 @@ function buildMockTrendData() {
   let previousClose = 43200;
 
   const candles: CandlePoint[] = Array.from({ length: 90 }, (_, index) => {
-    const drift = index * 115;
-    const cycle = Math.sin(index / 4) * 820 + Math.cos(index / 9) * 460;
-    const rangeNoise = index > 48 && index < 66 ? Math.sin(index) * 760 : 0;
-    const breakout = index > 68 ? (index - 68) * 180 : 0;
-    const close = Math.round(43200 + drift + cycle + rangeNoise + breakout);
-    const open = Math.round(
-      previousClose + Math.sin(index * 1.7) * 160 + Math.cos(index / 3) * 90
-    );
+    const open = previousClose;
+    const trendDelta = 86 + Math.sin(index / 4) * 92 + Math.cos(index / 9) * 48;
+    const rangeNoise = index > 48 && index < 66 ? Math.sin(index * 1.35) * 420 : 0;
+    const breakout = index > 68 ? 120 + Math.sin(index / 2.4) * 70 : 0;
+    const close = Math.round(open + trendDelta + rangeNoise + breakout);
     const wick = 260 + Math.abs(Math.sin(index / 2.6)) * 380;
     const high = Math.round(Math.max(open, close) + wick);
     const low = Math.round(Math.min(open, close) - wick * 0.82);
@@ -67,6 +74,7 @@ function computeEma(points: CandlePoint[], period: number): IndicatorPoint[] {
 export function TrendChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const data = useMemo(buildMockTrendData, []);
 
   useEffect(() => {
@@ -136,6 +144,42 @@ export function TrendChart() {
     candleSeries.setData(data.candles);
     ema50Series.setData(data.ema50);
     ema200Series.setData(data.ema200);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const candle = param.seriesData.get(candleSeries) as CandlePoint | undefined;
+      const ema50 = param.seriesData.get(ema50Series) as IndicatorPoint | undefined;
+      const ema200 = param.seriesData.get(ema200Series) as IndicatorPoint | undefined;
+
+      if (!candle) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const position = getTooltipPosition(param.point, containerRef.current);
+      const aboveEma200 = ema200 ? candle.close >= ema200.value : false;
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `BTC - ${formatChartDate(param.time)}`,
+        rows: [
+          ...buildCandleRows(candle),
+          ...(ema50
+            ? [{ label: "EMA 50", value: formatPrice(ema50.value), tone: "cyan" as const }]
+            : []),
+          ...(ema200
+            ? [{ label: "EMA 200", value: formatPrice(ema200.value), tone: "amber" as const }]
+            : [])
+        ],
+        note: aboveEma200
+          ? "Contexte au-dessus EMA 200, plutôt constructif."
+          : "Sous EMA 200, le contexte reste plus fragile."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -167,8 +211,9 @@ export function TrendChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

@@ -141,6 +141,26 @@ export function LessonQuiz({ moduleSlug, questions }: LessonQuizProps) {
         })}
       </div>
 
+      {submitted ? (
+        <div
+          className={`mt-6 rounded-lg border p-4 ${
+            score === questions.length
+              ? "border-signal-green/25 bg-signal-green/10"
+              : "border-signal-amber/25 bg-signal-amber/10"
+          }`}
+        >
+          <p className="text-sm font-semibold text-white">
+            {score === questions.length ? "Module validé" : "Correction enregistrée"} :
+            {" "}
+            {score}/{questions.length}
+          </p>
+          <p className="mt-2 text-sm leading-6 text-white/64">
+            Les réponses restent locales. L'objectif est de repérer les points à
+            revoir, pas de créer un score de performance.
+          </p>
+        </div>
+      ) : null}
+
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
         <button
           className="inline-flex items-center justify-center rounded-md bg-signal-green px-5 py-3 text-sm font-semibold text-black transition hover:bg-white disabled:cursor-not-allowed disabled:bg-white/[0.12] disabled:text-white/35"

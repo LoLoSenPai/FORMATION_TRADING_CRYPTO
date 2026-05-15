@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -11,12 +11,22 @@ import {
   type UTCTimestamp
 } from "lightweight-charts";
 
+import {
+  buildCandleRows,
+  ChartTooltip,
+  formatChartDate,
+  formatNumber,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
+
 type CandlePoint = CandlestickData<UTCTimestamp>;
 type VolumePoint = HistogramData<UTCTimestamp>;
 
 function buildMockVolumeData() {
   const start = Math.floor(Date.UTC(2025, 6, 1) / 1000);
-  let previousClose = 61200;
+  let previousClose = 2920;
 
   const candles: CandlePoint[] = [];
   const volume: VolumePoint[] = [];
@@ -24,13 +34,12 @@ function buildMockVolumeData() {
   for (let index = 0; index < 78; index += 1) {
     const breakoutWindow = index > 42 && index < 55;
     const fadeWindow = index >= 55;
-    const drift = index * 42;
-    const range = Math.sin(index / 3) * 420;
-    const breakout = breakoutWindow ? (index - 42) * 360 : fadeWindow ? 4200 : 0;
-    const pullback = fadeWindow ? Math.sin(index / 2) * 520 - (index - 55) * 38 : 0;
-    const close = Math.round(61200 + drift + range + breakout + pullback);
-    const open = Math.round(previousClose + Math.sin(index * 1.4) * 180);
-    const wick = 260 + Math.abs(Math.cos(index / 2.4)) * 260;
+    const open = previousClose;
+    const range = Math.sin(index / 3) * 9 + Math.cos(index / 5) * 5;
+    const breakout = breakoutWindow ? 24 + (index - 42) * 2.8 : 0;
+    const pullback = fadeWindow ? Math.sin(index / 2) * 16 - 6 : 0;
+    const close = Math.round(open + range + breakout + pullback);
+    const wick = 18 + Math.abs(Math.cos(index / 2.4)) * 17;
     const high = Math.round(Math.max(open, close) + wick);
     const low = Math.round(Math.min(open, close) - wick * 0.82);
     const baseVolume = 950 + Math.sin(index / 4) * 160;
@@ -62,6 +71,7 @@ function buildMockVolumeData() {
 export function VolumeChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const data = useMemo(buildMockVolumeData, []);
 
   useEffect(() => {
@@ -133,6 +143,45 @@ export function VolumeChart() {
     });
     candleSeries.setData(data.candles);
     volumeSeries.setData(data.volume);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const candle = param.seriesData.get(candleSeries) as CandlePoint | undefined;
+      const volumePoint = param.seriesData.get(volumeSeries) as VolumePoint | undefined;
+
+      if (!candle) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const position = getTooltipPosition(param.point, containerRef.current);
+      const volumeTone = candle.close >= candle.open ? "green" : "red";
+      const highVolume = (volumePoint?.value ?? 0) > 1900;
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `ETH - ${formatChartDate(param.time)}`,
+        rows: [
+          ...buildCandleRows(candle),
+          ...(volumePoint
+            ? [
+                {
+                  label: "Volume",
+                  value: formatNumber(volumePoint.value),
+                  tone: volumeTone as "green" | "red"
+                }
+              ]
+            : [])
+        ],
+        note: highVolume
+          ? "Volume élevé : la cassure attire plus d'activité, sans garantir la suite."
+          : "Volume modéré : le mouvement reste à confirmer."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -164,8 +213,9 @@ export function VolumeChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

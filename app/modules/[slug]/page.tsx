@@ -14,6 +14,7 @@ import { VolatilityChart } from "@/components/charts/VolatilityChart";
 import { VolumeChart } from "@/components/charts/VolumeChart";
 import { LessonQuiz } from "@/components/lesson/LessonQuiz";
 import { LessonSection } from "@/components/lesson/LessonSection";
+import { ModuleNavigation } from "@/components/lesson/ModuleNavigation";
 import { ProgressCard } from "@/components/lesson/ProgressCard";
 import { getModuleBySlug, modules } from "@/data/modules";
 import type { LessonChartKind } from "@/types/modules";
@@ -54,6 +55,13 @@ export default async function ModuleDetailPage({ params }: ModuleDetailPageProps
   }
 
   const Chart = chartComponents[module.content.chart];
+  const availableModules = modules.filter((item) => item.status === "available");
+  const moduleIndex = availableModules.findIndex((item) => item.slug === module.slug);
+  const previousModule = moduleIndex > 0 ? availableModules[moduleIndex - 1] : undefined;
+  const nextModule =
+    moduleIndex >= 0 && moduleIndex < availableModules.length - 1
+      ? availableModules[moduleIndex + 1]
+      : undefined;
 
   return (
     <main className="mx-auto max-w-6xl px-5 py-10">
@@ -121,6 +129,11 @@ export default async function ModuleDetailPage({ params }: ModuleDetailPageProps
         </div>
 
         <LessonQuiz moduleSlug={module.slug} questions={module.content.quiz} />
+
+        <ModuleNavigation
+          nextModule={nextModule}
+          previousModule={previousModule}
+        />
       </div>
     </main>
   );

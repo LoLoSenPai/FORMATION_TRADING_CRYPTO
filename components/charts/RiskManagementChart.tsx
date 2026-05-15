@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -10,6 +10,17 @@ import {
   type IChartApi,
   type UTCTimestamp
 } from "lightweight-charts";
+
+import {
+  buildCandleRows,
+  ChartTooltip,
+  formatChartDate,
+  formatPrice,
+  formatSignedPercent,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
 
 type CandlePoint = CandlestickData<UTCTimestamp>;
 
@@ -26,10 +37,15 @@ function buildMockRiskManagementData() {
     const entryRetest = index > 28 && index < 42 ? Math.sin((index - 28) / 2.2) * 520 : 0;
     const expansion = index >= 42 ? (index - 42) * 118 : 0;
     const latePause = index > 62 ? Math.sin(index / 2.6) * 430 - (index - 62) * 24 : 0;
-    const close = Math.round(
-      60900 + setupDrift + entryRetest + expansion + latePause + Math.sin(index / 4) * 380
-    );
-    const open = Math.round(previousClose + Math.sin(index * 1.25) * 180);
+    const open = previousClose;
+    const targetClose =
+      60900 +
+      setupDrift +
+      entryRetest +
+      expansion +
+      latePause +
+      Math.sin(index / 4) * 380;
+    const close = Math.round(open + (targetClose - open) * 0.48);
     const wick = 260 + Math.abs(Math.cos(index / 2.3)) * 320;
     const high = Math.round(Math.max(open, close) + wick);
     const low = Math.round(Math.min(open, close) - wick * 0.86);
@@ -49,6 +65,7 @@ function buildMockRiskManagementData() {
 export function RiskManagementChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const candles = useMemo(buildMockRiskManagementData, []);
 
   useEffect(() => {
@@ -128,6 +145,38 @@ export function RiskManagementChart() {
       axisLabelVisible: true,
       title: "Objectif"
     });
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const candle = param.seriesData.get(candleSeries) as CandlePoint | undefined;
+
+      if (!candle) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const risk = ((ENTRY_PRICE - STOP_PRICE) / ENTRY_PRICE) * 100;
+      const reward = ((TARGET_PRICE - ENTRY_PRICE) / ENTRY_PRICE) * 100;
+      const position = getTooltipPosition(param.point, containerRef.current);
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `BTC - ${formatChartDate(param.time)}`,
+        rows: [
+          ...buildCandleRows(candle),
+          { label: "Entrée", value: formatPrice(ENTRY_PRICE), tone: "cyan" },
+          { label: "Stop", value: formatPrice(STOP_PRICE), tone: "red" },
+          { label: "Objectif", value: formatPrice(TARGET_PRICE), tone: "green" },
+          { label: "Risque", value: formatSignedPercent(-risk), tone: "red" },
+          { label: "Potentiel", value: formatSignedPercent(reward), tone: "green" }
+        ],
+        note: "Plan fictif : l'invalidation est définie avant l'objectif."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -159,8 +208,9 @@ export function RiskManagementChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

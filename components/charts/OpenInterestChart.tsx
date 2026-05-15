@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -10,6 +10,16 @@ import {
   type LineData,
   type UTCTimestamp
 } from "lightweight-charts";
+
+import {
+  buildCandleRows,
+  ChartTooltip,
+  formatChartDate,
+  formatNumber,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
 
 type CandlePoint = CandlestickData<UTCTimestamp>;
 type OpenInterestPoint = LineData<UTCTimestamp>;
@@ -25,10 +35,10 @@ function buildMockOpenInterestData() {
     const accumulation = index < 36 ? index * 64 : 2300;
     const flush = index > 48 && index < 58 ? -(index - 48) * 360 : 0;
     const rebuild = index >= 58 ? (index - 58) * 132 : 0;
-    const close = Math.round(
-      63800 + accumulation + flush + rebuild + Math.sin(index / 3.2) * 620
-    );
-    const open = Math.round(previousClose + Math.sin(index * 1.1) * 210);
+    const open = previousClose;
+    const targetClose =
+      63800 + accumulation + flush + rebuild + Math.sin(index / 3.2) * 620;
+    const close = Math.round(open + (targetClose - open) * 0.5);
     const wick = 280 + Math.abs(Math.cos(index / 2.2)) * 360;
     const high = Math.round(Math.max(open, close) + wick);
     const low = Math.round(Math.min(open, close) - wick * 0.82);
@@ -63,6 +73,7 @@ function buildMockOpenInterestData() {
 export function OpenInterestChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const data = useMemo(buildMockOpenInterestData, []);
 
   useEffect(() => {
@@ -137,6 +148,47 @@ export function OpenInterestChart() {
 
     candleSeries.setData(data.candles);
     openInterestSeries.setData(data.openInterest);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const candle = param.seriesData.get(candleSeries) as CandlePoint | undefined;
+      const openInterest = param.seriesData.get(openInterestSeries) as
+        | OpenInterestPoint
+        | undefined;
+
+      if (!candle) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const position = getTooltipPosition(param.point, containerRef.current);
+      const oiValue = openInterest?.value ?? 0;
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `BTC perp - ${formatChartDate(param.time)}`,
+        rows: [
+          ...buildCandleRows(candle),
+          ...(openInterest
+            ? [
+                {
+                  label: "Open Interest",
+                  value: formatNumber(oiValue),
+                  tone: "cyan" as const
+                }
+              ]
+            : [])
+        ],
+        note:
+          oiValue > 18500
+            ? "OI élevé : plus de positions à levier dans le système."
+            : "OI plus bas : moins de positions ouvertes."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -168,8 +220,9 @@ export function OpenInterestChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[320px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">

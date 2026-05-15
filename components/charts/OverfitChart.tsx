@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
@@ -12,6 +12,16 @@ import {
   type SeriesMarker,
   type UTCTimestamp
 } from "lightweight-charts";
+
+import {
+  ChartTooltip,
+  formatChartDate,
+  formatNumber,
+  getTooltipPosition,
+  hiddenTooltip,
+  type ChartTooltipRow,
+  type ChartTooltipState
+} from "@/components/charts/ChartTooltip";
 
 type PerformancePoint = LineData<UTCTimestamp>;
 type GapPoint = HistogramData<UTCTimestamp>;
@@ -85,6 +95,7 @@ function buildMockOverfitData() {
 export function OverfitChart() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [tooltip, setTooltip] = useState<ChartTooltipState>(hiddenTooltip);
   const data = useMemo(buildMockOverfitData, []);
 
   useEffect(() => {
@@ -165,6 +176,72 @@ export function OverfitChart() {
     backtestSeries.setMarkers(data.markers);
     testSeries.setData(data.test);
     gapSeries.setData(data.gap);
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point || !containerRef.current) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const expected = param.seriesData.get(expectedSeries) as
+        | PerformancePoint
+        | undefined;
+      const backtest = param.seriesData.get(backtestSeries) as
+        | PerformancePoint
+        | undefined;
+      const test = param.seriesData.get(testSeries) as PerformancePoint | undefined;
+      const gap = param.seriesData.get(gapSeries) as GapPoint | undefined;
+      const rows: ChartTooltipRow[] = [];
+
+      if (backtest) {
+        rows.push({
+          label: "Backtest optimisé",
+          value: formatNumber(backtest.value),
+          tone: "cyan"
+        });
+      }
+
+      if (test) {
+        rows.push({
+          label: "Test hors échantillon",
+          value: formatNumber(test.value),
+          tone: "red"
+        });
+      }
+
+      if (expected) {
+        rows.push({
+          label: "Référence prudente",
+          value: formatNumber(expected.value),
+          tone: "muted"
+        });
+      }
+
+      if (gap) {
+        rows.push({
+          label: "Écart",
+          value: formatNumber(gap.value),
+          tone: gap.value > 10 ? "red" : "amber"
+        });
+      }
+
+      if (rows.length === 0) {
+        setTooltip(hiddenTooltip);
+        return;
+      }
+
+      const position = getTooltipPosition(param.point, containerRef.current);
+
+      setTooltip({
+        visible: true,
+        ...position,
+        title: `Overfit - ${formatChartDate(param.time)}`,
+        rows,
+        note:
+          (gap?.value ?? 0) > 10
+            ? "Le test décroche : la règle était probablement trop optimisée."
+            : "Avant la séparation, la courbe peut sembler propre."
+      });
+    });
     chart.timeScale().fitContent();
     chartRef.current = chart;
 
@@ -196,8 +273,9 @@ export function OverfitChart() {
         </div>
       </div>
 
-      <div className="mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
+      <div className="relative mt-5 h-[340px] overflow-hidden rounded-md border border-white/10 bg-black/25 p-2">
         <div className="h-full w-full" ref={containerRef} />
+        <ChartTooltip tooltip={tooltip} />
       </div>
 
       <p className="mt-4 text-sm leading-6 text-white/55">
