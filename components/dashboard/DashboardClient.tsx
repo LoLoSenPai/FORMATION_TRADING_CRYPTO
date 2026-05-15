@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 
 import { CourseProgressOverview } from "@/components/lesson/CourseProgressOverview";
+import { StrategyBuilderCta } from "@/components/strategy/StrategyBuilderCta";
 import {
   readProgress,
   PROGRESS_UPDATED_EVENT,
@@ -216,6 +217,10 @@ export function DashboardClient({ modules }: DashboardClientProps) {
             )}
           </div>
         </div>
+      </section>
+
+      <section className="mt-8">
+        <StrategyBuilderCta />
       </section>
 
       <section className="mt-8 grid gap-6 lg:grid-cols-[0.9fr_1fr]">

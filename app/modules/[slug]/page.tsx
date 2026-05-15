@@ -16,6 +16,7 @@ import { LessonQuiz } from "@/components/lesson/LessonQuiz";
 import { LessonSection } from "@/components/lesson/LessonSection";
 import { ModuleNavigation } from "@/components/lesson/ModuleNavigation";
 import { ProgressCard } from "@/components/lesson/ProgressCard";
+import { StrategyBuilderCta } from "@/components/strategy/StrategyBuilderCta";
 import { getModuleBySlug, modules } from "@/data/modules";
 import type { LessonChartKind } from "@/types/modules";
 
@@ -62,6 +63,8 @@ export default async function ModuleDetailPage({ params }: ModuleDetailPageProps
     moduleIndex >= 0 && moduleIndex < availableModules.length - 1
       ? availableModules[moduleIndex + 1]
       : undefined;
+  const showStrategyBuilderCta =
+    module.slug === "backtest" || module.slug === "bot-overfit";
 
   return (
     <main className="mx-auto max-w-6xl px-5 py-10">
@@ -127,6 +130,8 @@ export default async function ModuleDetailPage({ params }: ModuleDetailPageProps
             hypothèse testable, pas à deviner le marché.
           </p>
         </div>
+
+        {showStrategyBuilderCta ? <StrategyBuilderCta compact /> : null}
 
         <LessonQuiz moduleSlug={module.slug} questions={module.content.quiz} />
 
